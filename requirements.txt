@@ -1,0 +1,10 @@
+streamlit>=1.37
+python-dotenv>=1.0
+pypdf>=5.0
+chromadb>=0.5
+langchain>=0.3
+langchain-core>=0.3
+langchain-text-splitters>=0.3
+langchain-ollama>=0.2
+langchain-chroma>=0.1
+pytest>=8.0
