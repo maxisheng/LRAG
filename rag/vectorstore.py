@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import gc
 import shutil
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
@@ -45,9 +47,24 @@ def load_vector_store(settings: Settings) -> Chroma:
     )
 
 
+def close_vector_store(vector_store: Any) -> None:
+    client = getattr(vector_store, "_client", None)
+    close = getattr(client, "close", None)
+    if callable(close):
+        close()
+
+
 def reset_vector_store(settings: Settings) -> None:
     if settings.chroma_dir.exists():
-        shutil.rmtree(settings.chroma_dir)
+        _release_cached_chroma_system(settings.chroma_dir)
+        gc.collect()
+        try:
+            shutil.rmtree(settings.chroma_dir)
+        except PermissionError as exc:
+            raise RuntimeError(
+                "Chroma 索引文件正在被占用。请关闭正在使用该知识库的 "
+                "Streamlit/Python 进程后重试。"
+            ) from exc
 
 
 def index_exists(chroma_dir: Path) -> bool:
@@ -73,3 +90,28 @@ def index_has_files(chroma_dir: Path) -> bool:
 
 def _has_invalid_index(chroma_dir: Path) -> bool:
     return index_has_files(chroma_dir) and not index_exists(chroma_dir)
+
+
+def _release_cached_chroma_system(chroma_dir: Path) -> None:
+    try:
+        from chromadb.api.shared_system_client import SharedSystemClient
+    except ImportError:
+        return
+
+    identifiers = {str(chroma_dir), str(chroma_dir.resolve())}
+    for identifier in identifiers:
+        system = _pop_private_mapping(
+            SharedSystemClient, "_identifier_to_system", identifier
+        )
+        _pop_private_mapping(SharedSystemClient, "_identifier_to_refcount", identifier)
+        if system is not None:
+            stop = getattr(system, "stop", None)
+            if callable(stop):
+                stop()
+
+
+def _pop_private_mapping(owner: Any, name: str, key: str) -> Any:
+    mapping = getattr(owner, name, None)
+    if isinstance(mapping, dict):
+        return mapping.pop(key, None)
+    return None

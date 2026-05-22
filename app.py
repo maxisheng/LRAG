@@ -8,7 +8,13 @@ from rag.chain import answer_question
 from rag.config import load_settings
 from rag.loaders import load_documents_from_directory, save_uploaded_files
 from rag.splitter import split_documents
-from rag.vectorstore import build_vector_store, index_exists, index_has_files, load_vector_store
+from rag.vectorstore import (
+    build_vector_store,
+    close_vector_store,
+    index_exists,
+    index_has_files,
+    load_vector_store,
+)
 
 
 st.set_page_config(page_title="本地知识库问答助手", layout="wide")
@@ -81,7 +87,10 @@ def main() -> None:
                     if not chunks:
                         st.warning("文档内容为空，无法生成索引。")
                     else:
-                        build_vector_store(chunks, settings=settings, reset=rebuild)
+                        vector_store = build_vector_store(
+                            chunks, settings=settings, reset=rebuild
+                        )
+                        close_vector_store(vector_store)
                         st.success(f"索引完成：读取 {len(documents)} 个文档页/文件，生成 {len(chunks)} 个文本块。")
             except Exception as exc:  # noqa: BLE001 - surface local setup errors clearly in UI
                 st.error("索引构建失败。请确认 Ollama 已启动，Embedding 模型已拉取。")
@@ -108,8 +117,16 @@ def main() -> None:
             else:
                 try:
                     vector_store = load_vector_store(settings)
-                    with st.spinner("正在检索并生成回答..."):
-                        result = answer_question(question.strip(), vector_store, settings=settings, top_k=top_k)
+                    try:
+                        with st.spinner("正在检索并生成回答..."):
+                            result = answer_question(
+                                question.strip(),
+                                vector_store,
+                                settings=settings,
+                                top_k=top_k,
+                            )
+                    finally:
+                        close_vector_store(vector_store)
                     st.subheader("回答")
                     st.write(result.answer)
                     render_sources(result.sources)
